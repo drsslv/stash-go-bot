@@ -1,27 +1,36 @@
 package bot
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	tg "github.com/NicoNex/echotron/v3"
+	"github.com/drsslv/stash-go-bot/internal/bot/middleware"
+	"github.com/drsslv/stash-go-bot/internal/service"
 )
-
-// TODO
-// 1. factory
-// 2. bot struct
 
 var token = os.Getenv("TG_TOKEN")
 
-type stateFn func(*tg.Update) stateFn
+type Deps struct {
+	Log         *slog.Logger
+	UserService *service.UserService
+}
 
 type Bot struct {
 	ChatID   int64
 	State    stateFn
 	Name     string
 	TApi     tg.API
+	Deps     Deps
 	Commands []tg.BotCommand
+	handle   middleware.HandlerFunc
+	draft    profileDraft
+	mu       sync.Mutex
 }
 
 func (b *Bot) initCommands(chatID int64) error {
@@ -49,66 +58,39 @@ func (b *Bot) initCommands(chatID int64) error {
 	return nil
 }
 
-func (b *Bot) Update(update *tg.Update) {
-	b.State = b.State(update)
+func NewFactory(t string, deps Deps) tg.NewBotFn {
+	api := tg.NewAPI(t)
+	return func(chatID int64) tg.Bot {
+		b := &Bot{ChatID: chatID, TApi: api, Deps: deps}
+		b.State = b.idle
+		b.handle = middleware.Chain(b.route,
+			middleware.Register(deps.UserService))
+		return b
+	}
 }
 
-func (b *Bot) handleMessage(u *tg.Update) stateFn {
-	if u.Message != nil && u.Message.Text == "/start" {
-		res, err := b.TApi.SendMessage("What should I call you?", b.ChatID, nil)
-		if err != nil {
-			panic(err)
-		}
-		fmt.Println(res)
+func (b *Bot) Update(u *tg.Update) {
+	b.mu.Lock() // keep state transitions sequential per chat
+	defer b.mu.Unlock()
 
-		return b.handleName
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	if err := b.handle(ctx, u); err != nil {
+		b.Deps.Log.Error("handle update", "chat", b.ChatID, "err", err)
 	}
-
-	if u.Message != nil && u.Message.Text == "/menu" {
-		opts := &tg.CommandOptions{
-			LanguageCode: "en",
-			Scope:        tg.BotCommandScope{Type: tg.BCSTDefault, ChatID: b.ChatID},
-		}
-		r, err := b.TApi.GetMyCommands(opts)
-		if err != nil {
-			panic(err)
-		}
-		fmt.Println(r)
-		b.TApi.SendMessage("Here is the list of commands supported:", b.ChatID, nil)
-		var res strings.Builder
-		for _, c := range b.Commands {
-			res.WriteString(c.Command + " - " + c.Description + "\n")
-		}
-		b.TApi.SendMessage(res.String(), b.ChatID, nil)
-	}
-
-	return b.handleMessage
 }
 
-//func (b *bot) handleMenu(u *tg.Update) stateFn {
-//	opts := tg.CommandOptions{
-//		LanguageCode:
-//	}
-//	b.tapi.GetMyCommands()
-//	return b.handleMessage // assume we can go next state in the FSM
-//}
-
-func (b *Bot) handleName(u *tg.Update) stateFn {
-	if u.Message == nil {
-		b.TApi.SendMessage("Please send me your name as normal message", b.ChatID, nil)
-		return b.handleName
+func (b *Bot) route(ctx context.Context, u *tg.Update) error {
+	switch {
+	case u.CallbackQuery != nil:
+		return b.handleCallback(ctx, u.CallbackQuery)
+	case u.Message != nil && strings.HasPrefix(u.Message.Text, "/"):
+		panic("to be implemented")
+		//return b.handleCommand(ctx, u.Message)
+	default:
+		next, err := b.State(ctx, u)
+		b.State = next
+		return err
 	}
-	b.Name = u.Message.Text
-	b.TApi.SendMessage("Got it, "+b.Name+"!", b.ChatID, nil)
-	return b.handleMessage // assume we can go next state in the FSM
-}
-
-func InitBot(chatID int64) tg.Bot {
-	b := &Bot{ChatID: chatID, TApi: tg.NewAPI(token)}
-	err := b.initCommands(chatID)
-	if err != nil {
-		panic(err)
-	}
-	b.State = b.handleMessage
-	return b
 }
