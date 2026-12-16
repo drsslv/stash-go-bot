@@ -8,6 +8,7 @@ import (
 	tg "github.com/NicoNex/echotron/v3"
 	"github.com/drsslv/stash-go-bot/internal/bot/keyboards"
 	"github.com/drsslv/stash-go-bot/internal/bot/middleware"
+	"github.com/drsslv/stash-go-bot/internal/bot/views"
 )
 
 type commandHandler func(b *Bot, ctx context.Context, m *tg.Message, args string) error
@@ -26,8 +27,10 @@ var (
 func init() {
 	commandList = []command{
 		{name: "start", description: "Start the stash bot", handler: (*Bot).cmdStart},
+		{name: "find", description: "Find an item: /find lights", handler: (*Bot).cmdFind},
+		{name: "c", description: "Open a place by its code: /c K7Q2XM", handler: (*Bot).cmdCode},
+		{name: "done", description: "Finish adding items", handler: (*Bot).cmdDone},
 		{name: "help", description: "Show commands", handler: (*Bot).cmdHelp},
-		{name: "stash", description: "Open stash menu", handler: (*Bot).cmdStashOpen},
 	}
 	commandMap = make(map[string]command, len(commandList))
 	for _, c := range commandList {
@@ -62,33 +65,67 @@ func (b *Bot) handleCommand(ctx context.Context, name, args string, m *tg.Messag
 	if !ok {
 		return b.send("Unknown command. See /help", nil)
 	}
-	b.resetFlow()
+	if name != "done" { // /done needs the item-entry flow it finishes
+		b.resetFlow()
+	}
 	return cmd.handler(b, ctx, m, args)
 }
 
+func helpText() string {
+	var sb strings.Builder
+	sb.WriteString("Type any word to search your stash, or use the menu below.\n\n")
+	for _, c := range commandList {
+		fmt.Fprintf(&sb, "/%s - %s\n", c.name, c.description)
+	}
+	return sb.String()
+}
+
 func (b *Bot) cmdStart(ctx context.Context, m *tg.Message, args string) error {
-	user := middleware.UserFrom(ctx)
-	return b.send(fmt.Sprintf("Hello, %s! Stash-go-bot is up and running, below you can see menu attached", *user.TgUser.FirstName), keyboards.MainReplyKeyboard())
+	if code, ok := strings.CutPrefix(args, "c_"); ok {
+		return b.reply(b.openCode(ctx, code))
+	}
+	name := "there"
+	if u := middleware.UserFrom(ctx); u != nil && u.TgUser.FirstName != nil {
+		name = *u.TgUser.FirstName
+	}
+	text := fmt.Sprintf("Hello, %s! I keep track of where your things are stored.\n\n"+
+		"📦 Browse your places, 🔍 search for an item, or just type its name.", name)
+	return b.send(text, keyboards.MainReplyKeyboard())
 }
 
 func (b *Bot) cmdHelp(ctx context.Context, m *tg.Message, args string) error {
-	var sb strings.Builder
-	for _, c := range commandList {
-		_, err := fmt.Fprintf(&sb, "/%s - %s\n", c.name, c.description)
-		if err != nil {
-			return err
-		}
+	return b.send(helpText(), keyboards.MainReplyKeyboard())
+}
+
+func (b *Bot) cmdFind(ctx context.Context, m *tg.Message, args string) error {
+	if strings.TrimSpace(args) == "" {
+		b.flow.state = stAwaitSearch
+		return b.send("🔍 Type what you're looking for.", nil)
 	}
-	return b.send(sb.String(), nil)
+	return b.reply(b.search(ctx, args))
 }
 
-func (b *Bot) cmdStashOpen(ctx context.Context, m *tg.Message, args string) error {
-	user := middleware.UserFrom(ctx)
-	return b.send(fmt.Sprintf("%s Here you can see Stash menu!", *user.TgUser.FirstName), keyboards.MainStashMenu())
-
+func (b *Bot) cmdCode(ctx context.Context, m *tg.Message, args string) error {
+	if strings.TrimSpace(args) == "" {
+		return b.send("Send the code with the command, e.g. /c K7Q2XM", nil)
+	}
+	return b.reply(b.openCode(ctx, args))
 }
 
-func (b *Bot) resetFlow() {
-	b.State = b.idle
-	b.draft = profileDraft{}
+func (b *Bot) openCode(ctx context.Context, code string) error {
+	v, err := b.Deps.Inventory.ByCode(ctx, actor(ctx), code)
+	if err != nil {
+		return err
+	}
+	b.viewLoc = v.Location.ID
+	return b.show(views.Location(v, 0, b.moving))
+}
+
+func (b *Bot) cmdDone(ctx context.Context, m *tg.Message, args string) error {
+	f := b.flow
+	b.resetFlow()
+	if f.state != stAddingItems {
+		return b.send("Nothing to finish.", nil)
+	}
+	return b.reply(b.showLocation(ctx, f.target, 0))
 }

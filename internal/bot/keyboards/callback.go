@@ -41,13 +41,6 @@ const (
 	FieldWrapped     = "w"
 )
 
-// Deprecated: used only by the old /setname and /stash flows, removed in Task 9.
-const (
-	ActConfirmName = "cn"
-	ActStashMenu   = "sm"
-	MenuProfile    = "profile"
-)
-
 func Data(action string, args ...string) string {
 	return strings.Join(append([]string{action}, args...), ":")
 }

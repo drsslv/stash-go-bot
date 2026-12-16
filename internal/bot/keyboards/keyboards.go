@@ -35,18 +35,3 @@ func MainReplyKeyboard() tg.ReplyKeyboardMarkup {
 func Btn(text, action string, args ...string) tg.InlineKeyboardButton {
 	return tg.InlineKeyboardButton{Text: text, CallbackData: Data(action, args...)}
 }
-
-// Deprecated: used only by the old /setname flow, removed in Task 9.
-func ConfirmName() tg.InlineKeyboardMarkup {
-	return tg.InlineKeyboardMarkup{InlineKeyboard: [][]tg.InlineKeyboardButton{{
-		Btn("✅ Yes", ActConfirmName, "yes"), Btn("❌ No", ActConfirmName, "no"),
-	}}}
-}
-
-// Deprecated: used only by the old /stash command, removed in Task 9.
-func MainStashMenu() tg.InlineKeyboardMarkup {
-	return tg.InlineKeyboardMarkup{InlineKeyboard: [][]tg.InlineKeyboardButton{{
-		Btn("Manage address, basement or article", ActStashMenu, MenuProfile),
-		Btn("Find address, basement or article", ActStashMenu, "help"),
-	}}}
-}

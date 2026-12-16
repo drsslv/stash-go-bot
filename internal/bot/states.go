@@ -1,33 +1,71 @@
 package bot
 
 import (
-	"context"
-	"fmt"
-
-	tg "github.com/NicoNex/echotron/v3"
 	"github.com/drsslv/stash-go-bot/internal/bot/keyboards"
+	"github.com/drsslv/stash-go-bot/internal/domain"
 )
 
-type stateFn func(ctx context.Context, u *tg.Update) (stateFn, error)
+// stateKind is what the bot expects from the next plain text message in this chat.
+type stateKind int
 
-type profileDraft struct{ name string }
+const (
+	stIdle        stateKind = iota // text is a search query
+	stAwaitSearch                  // asked "what are you looking for?"
+	stAddingItems                  // each message is a new item in flow.target
+	stAwaitText                    // answering flow.prompt
+)
 
-func (b *Bot) idle(ctx context.Context, u *tg.Update) (stateFn, error) {
-	return b.idle, b.send("Use /setname or the menu.", nil)
+// promptKind says what an stAwaitText answer is for.
+type promptKind int
+
+const (
+	promptNewAddress  promptKind = iota
+	promptNewLocation            // child of flow.target with flow.kind
+	promptRename                 // location flow.target
+	promptItemName               // item flow.target
+	promptItemDesc               // item flow.target
+)
+
+// flow is the per-chat conversation state.
+type flow struct {
+	state  stateKind
+	prompt promptKind
+	target int64       // location or item ID the flow acts on
+	kind   domain.Kind // for promptNewLocation
+	name   string      // display name of target, e.g. for "Added to Box 12"
 }
 
-func (b *Bot) awaitName(ctx context.Context, u *tg.Update) (stateFn, error) {
-	if u.Message == nil || u.Message.Text == "" {
-		return b.awaitName, b.send("Please send your name as text.", nil)
+// textAction is how a plain text message is handled.
+type textAction int
+
+const (
+	actMenuSearch textAction = iota
+	actMenuBrowse
+	actMenuAddresses
+	actMenuHelp
+	actSearch
+	actAddItem
+	actAnswer
+)
+
+// classify decides how to handle a plain text message. Main menu buttons always win,
+// so pressing one mid-flow ends the flow instead of being stored as data.
+func classify(text string, st stateKind) textAction {
+	switch text {
+	case keyboards.BtnSearch:
+		return actMenuSearch
+	case keyboards.BtnBrowse:
+		return actMenuBrowse
+	case keyboards.BtnAddresses:
+		return actMenuAddresses
+	case keyboards.BtnHelp:
+		return actMenuHelp
 	}
-	b.draft.name = u.Message.Text
-	return b.awaitConfirm, b.send(
-		fmt.Sprintf("Save name %q?", b.draft.name),
-		keyboards.ConfirmName(),
-	)
-}
-
-// Confirmation happens via an inline button, so typed text here just re-prompts.
-func (b *Bot) awaitConfirm(ctx context.Context, u *tg.Update) (stateFn, error) {
-	return b.awaitConfirm, b.send("Tap Yes or No above.", nil)
+	switch st {
+	case stAddingItems:
+		return actAddItem
+	case stAwaitText:
+		return actAnswer
+	}
+	return actSearch
 }

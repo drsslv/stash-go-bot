@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"log/slog"
 	"os"
@@ -22,7 +23,22 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	err = db.PingContext(ctx) // sql.Open is lazy; fail fast if MySQL is unreachable
+	cancel()
+	if err != nil {
+		log.Fatalf("connect to MySQL: %v", err)
+	}
+
 	ur, err := repository.NewUserRepository(db)
+	if err != nil {
+		log.Fatal(err)
+	}
+	ir, err := repository.NewInventoryRepository(db)
+	if err != nil {
+		log.Fatal(err)
+	}
+	mr, err := repository.NewMembershipRepository(db)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -31,7 +47,9 @@ func main() {
 		t,
 		b.Deps{
 			UserService: service.NewUserService(ur),
-			Log: slog.New(slog.NewTextHandler(os.Stdout, nil)),
+			Inventory:   service.NewInventoryService(ir, mr),
+			Membership:  service.NewMembershipService(mr, ir, time.Now),
+			Log:         slog.New(slog.NewTextHandler(os.Stdout, nil)),
 		},
 	)
 

@@ -22,9 +22,6 @@ func NewUserRepository(db *sql.DB) (*UserRepository, error) {
 func (ur *UserRepository) SetBanned(ctx context.Context, id int64, banned bool) error {
 	panic("to be implemented")
 }
-func (ur *UserRepository) SetName(ctx context.Context, id int64, name string) error {
-	panic("to be implemented")
-}
 
 func (ur *UserRepository) Upsert(ctx context.Context, tgu domain.TgUser) (*domain.StashedBotUser, error) {
 	tx, err := ur.db.BeginTx(ctx, nil)
