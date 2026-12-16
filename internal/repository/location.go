@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/drsslv/stash-go-bot/internal/domain"
 	"github.com/go-sql-driver/mysql"
@@ -252,7 +251,7 @@ func (r *InventoryRepository) MoveLocation(ctx context.Context, id, newParentID,
 		if len(ids) == 0 {
 			return domain.ErrNotFound
 		}
-		in := "(" + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + ")"
+		in := placeholders(len(ids))
 		if _, err := tx.ExecContext(ctx, `UPDATE locations SET parent_id = ? WHERE id = ?`, newParentID, id); err != nil {
 			return err
 		}
@@ -265,4 +264,26 @@ func (r *InventoryRepository) MoveLocation(ctx context.Context, id, newParentID,
 		}
 		return nil
 	})
+}
+
+// ListAddresses returns every address the user belongs to (pending included), by name.
+func (r *InventoryRepository) ListAddresses(ctx context.Context, userID int64) ([]domain.AddressSummary, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT `+locationCols+`, m.role, m.status
+		FROM address_members m JOIN locations l ON l.id = m.address_id
+		WHERE m.user_id = ? ORDER BY l.name`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.AddressSummary
+	for rows.Next() {
+		var role, status string
+		l, err := scanLocation(rows, &role, &status)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, domain.AddressSummary{Address: l, Role: domain.Role(role), Status: domain.Status(status)})
+	}
+	return out, rows.Err()
 }

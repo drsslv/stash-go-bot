@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"github.com/drsslv/stash-go-bot/internal/domain"
 )
@@ -78,4 +79,39 @@ func (r *InventoryRepository) MoveItem(ctx context.Context, id, locationID, addr
 func (r *InventoryRepository) DeleteItem(ctx context.Context, id int64) error {
 	_, err := r.db.ExecContext(ctx, `DELETE FROM items WHERE id = ?`, id)
 	return err
+}
+
+// likeEscaper makes %, _ and the escape character itself match literally in LIKE ... ESCAPE '!'.
+// '!' is used instead of '\' so the query does not depend on the NO_BACKSLASH_ESCAPES sql_mode.
+var likeEscaper = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
+
+func placeholders(n int) string {
+	return "(" + strings.TrimSuffix(strings.Repeat("?,", n), ",") + ")"
+}
+
+// SearchItems returns up to limit items in addressIDs whose name or description contains q
+// (case-insensitive via the table collation), name matches first, plus the total match count.
+func (r *InventoryRepository) SearchItems(ctx context.Context, addressIDs []int64, q string, limit int) ([]domain.Item, int, error) {
+	if len(addressIDs) == 0 {
+		return nil, 0, nil
+	}
+	pattern := "%" + likeEscaper.Replace(q) + "%"
+	var ids []any
+	for _, id := range addressIDs {
+		ids = append(ids, id)
+	}
+	where := `WHERE i.address_id IN ` + placeholders(len(ids)) +
+		` AND (i.name LIKE ? ESCAPE '!' OR i.description LIKE ? ESCAPE '!')`
+	filterArgs := append(append([]any{}, ids...), pattern, pattern)
+
+	var total int
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM items i `+where, filterArgs...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	items, err := r.queryItems(ctx, where+` ORDER BY (i.name LIKE ? ESCAPE '!') DESC, i.name LIMIT ?`,
+		append(filterArgs, pattern, limit)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
 }

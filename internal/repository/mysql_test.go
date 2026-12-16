@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/drsslv/stash-go-bot/internal/domain"
 	_ "github.com/go-sql-driver/mysql"
@@ -275,5 +277,150 @@ func TestRepoDeleteAddressCascadesMembership(t *testing.T) {
 	_ = f.db.QueryRow(`SELECT (SELECT COUNT(*) FROM address_members) + (SELECT COUNT(*) FROM address_invites) + (SELECT COUNT(*) FROM locations)`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("%d rows left", n)
+	}
+}
+
+func TestRepoSearchLiteralWildcards(t *testing.T) {
+	f := newRepoFixture(t)
+	a := f.loc(nil, domain.KindAddress, "Home")
+	b := f.loc(&a, domain.KindBasement, "Basement")
+	f.item(b, "100% wool")
+	f.item(b, "1000 wool")
+	f.item(b, `C:\temp backup`)
+	f.item(b, "tape")
+
+	cases := map[string][]string{
+		"0%": {"100% wool"},
+		"_":  nil,
+		`\t`: {`C:\temp backup`},
+		"!":  nil,
+	}
+	for q, want := range cases {
+		items, total, err := f.inv.SearchItems(f.ctx, []int64{a.ID}, q, 10)
+		if err != nil {
+			t.Fatalf("%q: %v", q, err)
+		}
+		var got []string
+		for _, it := range items {
+			got = append(got, it.Name)
+		}
+		if total != len(want) || strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("search %q = %v (total %d), want %v", q, got, total, want)
+		}
+	}
+}
+
+func TestRepoSearchRankingAndTotal(t *testing.T) {
+	f := newRepoFixture(t)
+	a := f.loc(nil, domain.KindAddress, "Home")
+	b := f.loc(&a, domain.KindBasement, "Basement")
+	g := f.item(b, "Garland")
+	desc := "LED lights"
+	g.Description = &desc
+	if err := f.inv.UpdateItem(f.ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	f.item(b, "Zz Christmas lights")
+
+	other := f.loc(nil, domain.KindAddress, "Other")
+	ob := f.loc(&other, domain.KindBasement, "B")
+	f.item(ob, "Fairy lights") // not in the searched addresses
+
+	items, total, err := f.inv.SearchItems(f.ctx, []int64{a.ID}, "LIGHTS", 10)
+	if err != nil || total != 2 || len(items) != 2 {
+		t.Fatalf("items = %+v, total %d, %v", items, total, err)
+	}
+	if items[0].Name != "Zz Christmas lights" || items[1].Name != "Garland" {
+		t.Fatalf("order = %s, %s; name match must come first", items[0].Name, items[1].Name)
+	}
+	items, total, _ = f.inv.SearchItems(f.ctx, []int64{a.ID, other.ID}, "lights", 1)
+	if len(items) != 1 || total != 3 {
+		t.Fatalf("limit 1: %d items, total %d; want 1, 3", len(items), total)
+	}
+}
+
+func TestRepoListAddresses(t *testing.T) {
+	f := newRepoFixture(t)
+	ms, _ := NewMembershipRepository(f.db)
+	home := f.loc(nil, domain.KindAddress, "Home")
+	dacha := f.loc(nil, domain.KindAddress, "Dacha")
+	f.loc(nil, domain.KindAddress, "Not mine")
+	_ = ms.AddMember(f.ctx, domain.Member{AddressID: home.ID, UserID: f.user, Role: domain.RoleOwner, Status: domain.StatusApproved})
+	_ = ms.AddMember(f.ctx, domain.Member{AddressID: dacha.ID, UserID: f.user, Role: domain.RoleMember, Status: domain.StatusPending})
+
+	list, err := f.inv.ListAddresses(f.ctx, f.user)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	if list[0].Address.Name != "Dacha" || list[0].Status != domain.StatusPending || list[1].Role != domain.RoleOwner {
+		t.Fatalf("list = %+v", list)
+	}
+}
+
+func TestRepoMembershipRoundTrip(t *testing.T) {
+	f := newRepoFixture(t)
+	ms, err := NewMembershipRepository(f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := f.loc(nil, domain.KindAddress, "Home")
+	pend := testUser(t, f.db, 200, "", "Petr")
+	appr := testUser(t, f.db, 300, "anna", "Anna")
+
+	for _, m := range []domain.Member{
+		{AddressID: a.ID, UserID: pend, Role: domain.RoleMember, Status: domain.StatusPending},
+		{AddressID: a.ID, UserID: appr, Role: domain.RoleMember, Status: domain.StatusPending},
+		{AddressID: a.ID, UserID: f.user, Role: domain.RoleOwner, Status: domain.StatusApproved},
+	} {
+		if err := ms.AddMember(f.ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ms.SetStatus(f.ctx, a.ID, appr, domain.StatusApproved); err != nil {
+		t.Fatal(err)
+	}
+	list, err := ms.ListMembers(f.ctx, a.ID)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	wantNames := []string{"@owner", "@anna", "Petr"}
+	for i, w := range wantNames {
+		if list[i].DisplayName != w {
+			t.Errorf("list[%d] = %s, want %s", i, list[i].DisplayName, w)
+		}
+	}
+	if list[0].TgID != 100 || list[2].Status != domain.StatusPending {
+		t.Fatalf("list = %+v", list)
+	}
+
+	owner, err := ms.Owner(f.ctx, a.ID)
+	if err != nil || owner.UserID != f.user || owner.TgID != 100 {
+		t.Fatalf("owner = %+v, %v", owner, err)
+	}
+	info, err := ms.MemberInfo(f.ctx, a.ID, pend)
+	if err != nil || info.TgID != 200 || info.DisplayName != "Petr" {
+		t.Fatalf("info = %+v, %v", info, err)
+	}
+
+	if err := ms.RemoveMember(f.ctx, a.ID, pend); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ms.GetMember(f.ctx, a.ID, pend); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("removed member: %v", err)
+	}
+	if err := ms.RemoveMember(f.ctx, a.ID, pend); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("removing twice: %v", err)
+	}
+
+	exp := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := ms.CreateInvite(f.ctx, domain.Invite{Token: "abcdEFGH1234-_xy", AddressID: a.ID, CreatedBy: f.user, ExpiresAt: exp}); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := ms.GetInvite(f.ctx, "abcdEFGH1234-_xy")
+	if err != nil || inv.AddressID != a.ID || !inv.ExpiresAt.Equal(exp) {
+		t.Fatalf("invite = %+v, %v", inv, err)
+	}
+	if _, err := ms.GetInvite(f.ctx, "missing"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("missing invite: %v", err)
 	}
 }
