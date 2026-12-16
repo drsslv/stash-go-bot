@@ -34,8 +34,7 @@ func MainStashMenu() tg.InlineKeyboardMarkup {
 func MainReplyKeyboard() tg.ReplyKeyboardMarkup {
 	return tg.ReplyKeyboardMarkup{
 		Keyboard: [][]tg.KeyboardButton{
-			{{Text: "👤 Profile"}, {Text: "⚙️ Settings"}},
-			{{Text: "❓ Help"}},
+			{{Text: "👤 Profile"}, {Text: "⚙❓ Help"}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,

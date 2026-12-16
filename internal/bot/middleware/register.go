@@ -9,6 +9,15 @@ import (
 	"github.com/drsslv/stash-go-bot/internal/service"
 )
 
+// nullIfEmpty maps "" to nil so optional Telegram fields are stored as NULL;
+// tg_username is UNIQUE, so storing "" would collide between users without a username.
+func nullIfEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 func Register(us *service.UserService) Middleware {
 	return func(next HandlerFunc) HandlerFunc {
 		return func(ctx context.Context, u *tg.Update) error {
@@ -19,9 +28,9 @@ func Register(us *service.UserService) Middleware {
 
 			user, err := us.EnsureUser(ctx, domain.TgUser{
 				ID:        from.ID,
-				FirstName: &from.FirstName,
-				LastName:  &from.LastName,
-				UserName:  &from.Username,
+				FirstName: nullIfEmpty(from.FirstName),
+				LastName:  nullIfEmpty(from.LastName),
+				UserName:  nullIfEmpty(from.Username),
 			})
 
 			if err != nil {
