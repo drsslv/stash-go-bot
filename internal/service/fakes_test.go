@@ -284,3 +284,84 @@ func (f *fakeStore) AddMember(_ context.Context, m domain.Member) error {
 	f.members[[2]int64{m.AddressID, m.UserID}] = m
 	return nil
 }
+
+func (f *fakeStore) SetStatus(_ context.Context, addressID, userID int64, st domain.Status) error {
+	k := [2]int64{addressID, userID}
+	m, ok := f.members[k]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	m.Status = st
+	f.members[k] = m
+	return nil
+}
+
+func (f *fakeStore) RemoveMember(_ context.Context, addressID, userID int64) error {
+	k := [2]int64{addressID, userID}
+	if _, ok := f.members[k]; !ok {
+		return domain.ErrNotFound
+	}
+	delete(f.members, k)
+	return nil
+}
+
+func (f *fakeStore) info(m domain.Member) domain.MemberInfo {
+	u, ok := f.users[m.UserID]
+	if !ok {
+		u = fakeUser{tgID: 1000 + m.UserID, name: fmt.Sprintf("user%d", m.UserID)}
+	}
+	return domain.MemberInfo{Member: m, TgID: u.tgID, DisplayName: u.name}
+}
+
+func memberRank(m domain.Member) int {
+	switch {
+	case m.Role == domain.RoleOwner:
+		return 0
+	case m.Status == domain.StatusApproved:
+		return 1
+	}
+	return 2
+}
+
+func (f *fakeStore) ListMembers(_ context.Context, addressID int64) ([]domain.MemberInfo, error) {
+	var out []domain.MemberInfo
+	for k, m := range f.members {
+		if k[0] == addressID {
+			out = append(out, f.info(m))
+		}
+	}
+	slices.SortFunc(out, func(a, b domain.MemberInfo) int {
+		return cmp.Or(cmp.Compare(memberRank(a.Member), memberRank(b.Member)), cmp.Compare(a.DisplayName, b.DisplayName))
+	})
+	return out, nil
+}
+
+func (f *fakeStore) MemberInfo(ctx context.Context, addressID, userID int64) (domain.MemberInfo, error) {
+	m, err := f.GetMember(ctx, addressID, userID)
+	if err != nil {
+		return domain.MemberInfo{}, err
+	}
+	return f.info(m), nil
+}
+
+func (f *fakeStore) Owner(_ context.Context, addressID int64) (domain.MemberInfo, error) {
+	for k, m := range f.members {
+		if k[0] == addressID && m.Role == domain.RoleOwner {
+			return f.info(m), nil
+		}
+	}
+	return domain.MemberInfo{}, domain.ErrNotFound
+}
+
+func (f *fakeStore) CreateInvite(_ context.Context, inv domain.Invite) error {
+	f.invites[inv.Token] = inv
+	return nil
+}
+
+func (f *fakeStore) GetInvite(_ context.Context, token string) (domain.Invite, error) {
+	inv, ok := f.invites[token]
+	if !ok {
+		return domain.Invite{}, domain.ErrNotFound
+	}
+	return inv, nil
+}

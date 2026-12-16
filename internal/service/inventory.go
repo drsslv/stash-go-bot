@@ -50,14 +50,7 @@ func NewInventoryService(r InventoryRepo, m MembershipRepo) *InventoryService {
 
 // role returns the actor's role in the address, or ErrForbidden unless they are an approved member.
 func (s *InventoryService) role(ctx context.Context, actor, addressID int64) (domain.Role, error) {
-	m, err := s.members.GetMember(ctx, addressID, actor)
-	if errors.Is(err, domain.ErrNotFound) || (err == nil && m.Status != domain.StatusApproved) {
-		return "", domain.ErrForbidden
-	}
-	if err != nil {
-		return "", err
-	}
-	return m.Role, nil
+	return approvedRole(ctx, s.members, actor, addressID)
 }
 
 // location loads a location and checks the actor may access it.
