@@ -2,7 +2,6 @@ package bot
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -22,46 +21,30 @@ type Deps struct {
 }
 
 type Bot struct {
-	ChatID   int64
-	State    stateFn
-	Name     string
-	TApi     tg.API
-	Deps     Deps
-	Commands []tg.BotCommand
-	handle   middleware.HandlerFunc
-	draft    profileDraft
-	mu       sync.Mutex
-}
-
-func (b *Bot) initCommands(chatID int64) error {
-	b.Commands = []tg.BotCommand{
-		{
-			Command:     "/start",
-			Description: "Initialize the bot",
-			IsEphemeral: false,
-		},
-		{
-			Command:     "/me",
-			Description: "Get my identity information used in the bot",
-			IsEphemeral: false,
-		},
-	}
-	opts := &tg.CommandOptions{
-		LanguageCode: "en",
-		Scope:        tg.BotCommandScope{Type: tg.BCSTDefault, ChatID: chatID},
-	}
-	r, err := b.TApi.SetMyCommands(opts, b.Commands...)
-	if err != nil {
-		return err
-	}
-	fmt.Println(r)
-	return nil
+	ChatID      int64
+	BotUserName string
+	State       stateFn
+	Name        string
+	TApi        tg.API
+	Deps        Deps
+	Commands    []tg.BotCommand
+	handle      middleware.HandlerFunc
+	draft       profileDraft
+	mu          sync.Mutex
 }
 
 func NewFactory(t string, deps Deps) tg.NewBotFn {
 	api := tg.NewAPI(t)
+	me, err := api.GetMe()
+	if err != nil {
+		panic(err)
+	}
+	if _, err := api.SetMyCommands(nil, TgCommands()...); err != nil {
+		panic(err)
+	}
 	return func(chatID int64) tg.Bot {
 		b := &Bot{ChatID: chatID, TApi: api, Deps: deps}
+		b.BotUserName = me.Result.Username
 		b.State = b.idle
 		b.handle = middleware.Chain(b.route,
 			middleware.Register(deps.UserService))
@@ -85,12 +68,23 @@ func (b *Bot) route(ctx context.Context, u *tg.Update) error {
 	switch {
 	case u.CallbackQuery != nil:
 		return b.handleCallback(ctx, u.CallbackQuery)
+
 	case u.Message != nil && strings.HasPrefix(u.Message.Text, "/"):
-		panic("to be implemented")
-		//return b.handleCommand(ctx, u.Message)
+		if name, args, ok := parseCommand(u.Message.Text, b.BotUserName); ok {
+			return b.handleCommand(ctx, name, args, u.Message)
+		}
+		return b.runState(ctx, u)
 	default:
 		next, err := b.State(ctx, u)
 		b.State = next
 		return err
 	}
+}
+
+func (b *Bot) runState(ctx context.Context, u *tg.Update) error {
+	next, err := b.State(ctx, u)
+	if next != nil {
+		b.State = next
+	}
+	return err
 }

@@ -18,10 +18,10 @@ func Register(us *service.UserService) Middleware {
 			}
 
 			user, err := us.EnsureUser(ctx, domain.TgUser{
-				ID: from.ID,
-				FirstName: from.FirstName,
-				LastName: from.LastName,
-				UserName: from.Username,
+				ID:        from.ID,
+				FirstName: &from.FirstName,
+				LastName:  &from.LastName,
+				UserName:  &from.Username,
 			})
 
 			if err != nil {

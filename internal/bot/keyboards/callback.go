@@ -5,6 +5,15 @@ import "strings"
 const (
 	ActConfirmName = "cn"
 	ActLang        = "lg"
+	ActMenu        = "m"
+)
+
+const (
+	MenuMain     = "main"
+	MenuProfile  = "profile"
+	MenuSettings = "settings"
+	MenuLanguage = "lang"
+	MenuSetName  = "setname"
 )
 
 func Data(action string, args ...string) string {
