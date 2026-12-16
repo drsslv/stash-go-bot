@@ -2,41 +2,51 @@ package keyboards
 
 import tg "github.com/NicoNex/echotron/v3"
 
-func btn(text, action string, args ...string) tg.InlineKeyboardButton {
-	return tg.InlineKeyboardButton{Text: text, CallbackData: Data(action, args...)}
-}
+// Reply-keyboard (main menu) button texts. They arrive as plain text messages.
+const (
+	BtnSearch    = "🔍 Search"
+	BtnBrowse    = "📦 Browse"
+	BtnAddresses = "🏠 Addresses"
+	BtnHelp      = "❓ Help"
+)
 
-func inline(rows ...[]tg.InlineKeyboardButton) tg.InlineKeyboardMarkup {
-	return tg.InlineKeyboardMarkup{InlineKeyboard: rows}
-}
-
-func row(buttons ...tg.InlineKeyboardButton) []tg.InlineKeyboardButton {
-	return buttons
-}
-
-func ConfirmName() tg.InlineKeyboardMarkup {
-	return tg.InlineKeyboardMarkup{
-		InlineKeyboard: [][]tg.InlineKeyboardButton{{
-			{Text: "✅ Yes", CallbackData: Data(ActConfirmName, "yes")},
-			{Text: "❌ No", CallbackData: Data(ActConfirmName, "no")},
-		}},
+// IsMenuButton reports whether text is one of the main menu buttons.
+func IsMenuButton(text string) bool {
+	switch text {
+	case BtnSearch, BtnBrowse, BtnAddresses, BtnHelp:
+		return true
 	}
+	return false
 }
 
-// Decided to use ReplyKeyboardMarkup MainReplyKeyboard() for the main menu
-// InlineKeyboardMarkup will be used for main logic buttons tide with the state machine
-func MainStashMenu() tg.InlineKeyboardMarkup {
-	return inline(
-		row(btn("Manage address, basement or article", ActStashMenu, MenuProfile), btn("Find address, basement or article", ActStashMenu, "help")),
-	)
-}
-
+// MainReplyKeyboard is the persistent main menu.
 func MainReplyKeyboard() tg.ReplyKeyboardMarkup {
 	return tg.ReplyKeyboardMarkup{
 		Keyboard: [][]tg.KeyboardButton{
-			{{Text: "👤 Profile"}, {Text: "⚙❓ Help"}},
+			{{Text: BtnSearch}, {Text: BtnBrowse}},
+			{{Text: BtnAddresses}, {Text: BtnHelp}},
 		},
 		ResizeKeyboard: true,
 		IsPersistent:   true,
 	}
+}
+
+// Btn builds an inline button with callback data.
+func Btn(text, action string, args ...string) tg.InlineKeyboardButton {
+	return tg.InlineKeyboardButton{Text: text, CallbackData: Data(action, args...)}
+}
+
+// Deprecated: used only by the old /setname flow, removed in Task 9.
+func ConfirmName() tg.InlineKeyboardMarkup {
+	return tg.InlineKeyboardMarkup{InlineKeyboard: [][]tg.InlineKeyboardButton{{
+		Btn("✅ Yes", ActConfirmName, "yes"), Btn("❌ No", ActConfirmName, "no"),
+	}}}
+}
+
+// Deprecated: used only by the old /stash command, removed in Task 9.
+func MainStashMenu() tg.InlineKeyboardMarkup {
+	return tg.InlineKeyboardMarkup{InlineKeyboard: [][]tg.InlineKeyboardButton{{
+		Btn("Manage address, basement or article", ActStashMenu, MenuProfile),
+		Btn("Find address, basement or article", ActStashMenu, "help"),
+	}}}
 }
