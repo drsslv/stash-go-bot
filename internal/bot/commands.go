@@ -81,8 +81,14 @@ func helpText() string {
 }
 
 func (b *Bot) cmdStart(ctx context.Context, m *tg.Message, args string) error {
-	if code, ok := strings.CutPrefix(args, "c_"); ok {
-		return b.reply(b.openCode(ctx, code))
+	switch kind, value := parseStartPayload(args); kind {
+	case payloadInvite:
+		if err := b.send("👋 Welcome!", keyboards.MainReplyKeyboard()); err != nil {
+			return err
+		}
+		return b.reply(b.joinByInvite(ctx, value))
+	case payloadCode:
+		return b.reply(b.openCode(ctx, value))
 	}
 	name := "there"
 	if u := middleware.UserFrom(ctx); u != nil && u.TgUser.FirstName != nil {

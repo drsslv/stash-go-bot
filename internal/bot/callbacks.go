@@ -94,6 +94,25 @@ func (b *Bot) dispatch(ctx context.Context, action string, args []string) error 
 		return b.confirmDeleteItem(ctx, id)
 	case keyboards.ActDelItemOK:
 		return b.deleteItem(ctx, id)
+	case keyboards.ActMembers:
+		return b.showMembers(ctx, id)
+	case keyboards.ActInvite:
+		return b.invite(ctx, id)
+	case keyboards.ActLeave:
+		return b.leave(ctx, id)
+	}
+
+	userID, ok := keyboards.ID(args, 1)
+	if !ok {
+		return errBadButton
+	}
+	switch action {
+	case keyboards.ActApprove:
+		return b.decide(ctx, id, userID, true)
+	case keyboards.ActDeny:
+		return b.decide(ctx, id, userID, false)
+	case keyboards.ActRemoveMember:
+		return b.removeMember(ctx, id, userID)
 	}
 	return errBadButton
 }
