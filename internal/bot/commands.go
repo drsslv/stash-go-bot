@@ -27,6 +27,7 @@ func init() {
 	commandList = []command{
 		{name: "start", description: "Start the stash bot", handler: (*Bot).cmdStart},
 		{name: "help", description: "Show commands", handler: (*Bot).cmdHelp},
+		{name: "stash", description: "Open stash menu", handler: (*Bot).cmdStashOpen},
 	}
 	commandMap = make(map[string]command, len(commandList))
 	for _, c := range commandList {
@@ -79,6 +80,12 @@ func (b *Bot) cmdHelp(ctx context.Context, m *tg.Message, args string) error {
 		}
 	}
 	return b.send(sb.String(), nil)
+}
+
+func (b *Bot) cmdStashOpen(ctx context.Context, m *tg.Message, args string) error {
+	user := middleware.UserFrom(ctx)
+	return b.send(fmt.Sprintf("%s Here you can see Stash menu!", *user.TgUser.FirstName), keyboards.MainStashMenu())
+
 }
 
 func (b *Bot) resetFlow() {

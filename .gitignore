@@ -1,3 +1,3 @@
-test.txt
+*.txt
 .env
 .idea

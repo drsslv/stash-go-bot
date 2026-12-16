@@ -5,7 +5,7 @@ import "strings"
 const (
 	ActConfirmName = "cn"
 	ActLang        = "lg"
-	ActMenu        = "m"
+	ActStashMenu   = "sm"
 )
 
 const (

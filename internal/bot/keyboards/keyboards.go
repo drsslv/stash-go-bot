@@ -25,12 +25,11 @@ func ConfirmName() tg.InlineKeyboardMarkup {
 
 // Decided to use ReplyKeyboardMarkup MainReplyKeyboard() for the main menu
 // InlineKeyboardMarkup will be used for main logic buttons tide with the state machine
-//func MainMenu() tg.InlineKeyboardMarkup {
-//	return inline(
-//		row(btn("👤 Profile", ActMenu, MenuProfile), btn("⚙️ Settings", ActMenu, MenuSettings)),
-//		row(btn("❓ Help", ActMenu, "help")),
-//	)
-//}
+func MainStashMenu() tg.InlineKeyboardMarkup {
+	return inline(
+		row(btn("Manage address, basement or article", ActStashMenu, MenuProfile), btn("Find address, basement or article", ActStashMenu, "help")),
+	)
+}
 
 func MainReplyKeyboard() tg.ReplyKeyboardMarkup {
 	return tg.ReplyKeyboardMarkup{
