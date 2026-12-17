@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"log"
 	"log/slog"
 	"strings"
 	"sync"
@@ -37,7 +38,18 @@ type Bot struct {
 
 func NewFactory(t string, deps Deps) tg.NewBotFn {
 	api := tg.NewAPI(t)
-	me, err := api.GetMe()
+
+	var me tg.APIResponseUser
+	var err error
+	for attempt := 1; attempt <= 5; attempt++ {
+		me, err = api.GetMe()
+		if err == nil {
+			break
+		}
+		log.Printf("GetMe failed (attempt %d): %v", attempt, err)
+		time.Sleep(time.Duration(attempt) * 2 * time.Second)
+	}
+
 	if err != nil {
 		panic(err)
 	}

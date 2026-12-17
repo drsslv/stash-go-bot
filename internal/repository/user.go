@@ -4,19 +4,21 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 
 	"github.com/drsslv/stash-go-bot/internal/domain"
 )
 
 type UserRepository struct {
-	db *sql.DB
+	db     *sql.DB
+	logger *slog.Logger
 }
 
-func NewUserRepository(db *sql.DB) (*UserRepository, error) {
+func NewUserRepository(db *sql.DB, logger *slog.Logger) (*UserRepository, error) {
 	if db == nil {
 		return nil, errors.New("db is required")
 	}
-	return &UserRepository{db: db}, nil
+	return &UserRepository{db: db, logger: logger.With("component", "user_repo")}, nil
 }
 
 func (ur *UserRepository) SetBanned(ctx context.Context, id int64, banned bool) error {
@@ -24,6 +26,7 @@ func (ur *UserRepository) SetBanned(ctx context.Context, id int64, banned bool) 
 }
 
 func (ur *UserRepository) Upsert(ctx context.Context, tgu domain.TgUser) (*domain.StashedBotUser, error) {
+	ur.logger.Debug("trying to upsert user", "tg_user", tgu)
 	tx, err := ur.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -86,5 +89,6 @@ func (ur *UserRepository) Upsert(ctx context.Context, tgu domain.TgUser) (*domai
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	ur.logger.Debug("upserted user successfully", "user", user)
 	return &user, nil
 }

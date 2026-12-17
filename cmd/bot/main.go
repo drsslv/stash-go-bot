@@ -19,28 +19,45 @@ var t = os.Getenv("TG_TOKEN")
 func main() {
 	// entry point
 	// setup dependencies: like database, services, repositories and the bot.
-	db, err := database.NewMySQL()
+	var level slog.LevelVar
+	level.Set(slog.LevelDebug)
+
+	base := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level:     &level,
+		AddSource: true,
+	})
+	logger := slog.New(base).With(
+		"app", "stash-go-bot",
+	)
+	slog.SetDefault(logger)
+	logger.Debug("init dependencies", "component", "main")
+	db, err := database.NewMySQL(logger)
 	if err != nil {
-		log.Fatal(err)
+		logger.Error("db startup failed", "error", err, "component", "main")
+		os.Exit(1)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	err = db.PingContext(ctx) // sql.Open is lazy; fail fast if MySQL is unreachable
+	err = db.PingContext(ctx)
 	cancel()
 	if err != nil {
-		log.Fatalf("connect to MySQL: %v", err)
+		logger.Error("connect to mysql", "error", err, "component", "main")
+		os.Exit(1)
 	}
 
-	ur, err := repository.NewUserRepository(db)
+	ur, err := repository.NewUserRepository(db, logger)
 	if err != nil {
-		log.Fatal(err)
+		logger.Error("user repo initialization", "error", err, "component", "main")
+		os.Exit(1)
 	}
 	ir, err := repository.NewInventoryRepository(db)
 	if err != nil {
-		log.Fatal(err)
+		logger.Error("inventory repo initialization", "error", err, "component", "main")
+		os.Exit(1)
 	}
 	mr, err := repository.NewMembershipRepository(db)
 	if err != nil {
-		log.Fatal(err)
+		logger.Error("membership repo initialization", "error", err, "component", "main")
+		os.Exit(1)
 	}
 
 	stashBot := b.NewFactory(
@@ -49,7 +66,7 @@ func main() {
 			UserService: service.NewUserService(ur),
 			Inventory:   service.NewInventoryService(ir, mr),
 			Membership:  service.NewMembershipService(mr, ir, time.Now),
-			Log:         slog.New(slog.NewTextHandler(os.Stdout, nil)),
+			Log:         logger.With("component", "bot"),
 		},
 	)
 
